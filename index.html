@@ -445,6 +445,22 @@ body.app [data-web]{display:none!important}
 #gate .gl{font-size:90px;animation:bob 4s ease-in-out infinite}
 #gate h2{font-family:var(--fd);font-weight:900;font-size:clamp(26px,6vw,40px);letter-spacing:-.035em;line-height:1.05;max-width:520px}
 #gate p{color:var(--ink2);max-width:420px;font-size:16px}
+.lock{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px 18px;box-sizing:border-box;background:radial-gradient(120% 80% at 50% 0%,#7b3bff 0%,#4b17c9 55%,#22095e 100%);overflow:auto}
+.lock[hidden]{display:none}
+.lk-card{width:100%;max-width:420px;box-sizing:border-box;margin:auto;background:#FFF7EC;color:#15121A;border:3px solid #15121A;border-radius:28px;box-shadow:8px 8px 0 #15121A;padding:28px 22px;text-align:center}
+.lk-ic{font-size:46px;line-height:1;margin-bottom:10px}
+.lk-card h1{font-family:'Unbounded',sans-serif;font-weight:800;font-size:clamp(19px,5.4vw,23px);line-height:1.2;margin:0 0 10px}
+.lk-card p{margin:0 0 16px;font-size:15px;line-height:1.45}
+.lk-buy{width:100%;justify-content:center}
+.lk-or{margin:22px 0 8px;font-weight:800;font-size:14px}
+.lk-small{font-size:13.5px!important;opacity:.8}
+.lk-form{display:flex;gap:8px}
+.lk-form .btn{flex:none;padding-left:16px;padding-right:16px}
+.lk-form input{flex:1;min-width:0;font:700 16px/1 'Inter',sans-serif;letter-spacing:.5px;text-transform:uppercase;padding:13px 10px;border:2px solid #15121A;border-radius:14px;background:#fff;color:#15121A}
+.lk-form.bad{animation:lkShake .4s}
+@keyframes lkShake{25%{transform:translateX(-8px)}50%{transform:translateX(8px)}75%{transform:translateX(-4px)}}
+.lk-demo{display:inline-block;margin-top:18px;font-weight:700;color:#4b17c9}
+body.locked{overflow:hidden}
 .mine{display:none}
 body.owner .mine{display:inline-flex}
 body.owner .notmine{display:none}
@@ -532,6 +548,22 @@ body.app .howto{margin:0;max-width:none;box-shadow:4px 4px 0 var(--ink)}
 
 <main>
   <!-- HERO -->
+  <!-- APP: pantalla de bloqueo si no se ha comprado -->
+  <section class="lock" id="lock" data-app hidden>
+    <div class="lk-card">
+      <div class="lk-ic">🔒</div>
+      <h1>Esta app es solo para quien la ha comprado</h1>
+      <p>Consigue <b>Grupazo</b> por <b>2,90 €</b> (pago único) y monta la gala de premios de todos tus grupos.</p>
+      <a class="btn primary lk-buy" id="lkBuy" href="#">⚡ Conseguir Grupazo</a>
+      <div class="lk-or"><span>¿Ya la has comprado?</span></div>
+      <p class="lk-small">Abre el enlace del email de compra o escribe el código que viene en tu PDF:</p>
+      <form class="lk-form" id="lkForm" autocomplete="off">
+        <input id="lkCode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="GZ-XXXX-XXXX" aria-label="Código de acceso">
+        <button class="btn lime" type="submit">Entrar</button>
+      </form>
+      <a class="lk-demo" href="./">👀 Ver la demo gratis</a>
+    </div>
+  </section>
   <!-- APP: interfaz de la app instalada -->
   <div class="appbar" data-app>
     <div class="ab-in">
@@ -1569,7 +1601,7 @@ async function startDemo() {
    ========================================================== */
 const S = { stats: null, demo: false, slides: [], i: 0, auto: !REDUCED, firstLocked: 0, open: false };
 const DUR = 7000;
-const isUnlocked = () => S.demo || MODE === 'app' || store.get('gz_unlocked') === '1';
+const isUnlocked = () => S.demo || MODE === 'app' || store.get('gz_access') === ACCESS_HASH;
 const BLOBS = '<div class="blobs" aria-hidden="true"><i></i><i></i><i></i></div>';
 
 function awardValueText(a) { return a.id === 'rayo' ? fmtDur(a.value) + ' de media' : fmt(a.value) + ' ' + a.unit; }
@@ -1900,7 +1932,41 @@ function unlockFlow() {
   }
   location.href = CONFIG.CHECKOUT_URL;
 }
-function checkUnlockParam() { try { if (location.search) history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+function checkUnlockParam() { if (MODE === 'app') return; try { if (location.search) history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+/* Acceso a la app: solo con el código de compra (va en el enlace de Payhip y en el PDF) */
+const ACCESS_HASH = '23805d6f08ee24972712e3ed39a30936cc93c3c6d2f648e0eb9d4f78c3afaa82';
+async function sha256(t) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function validCode(c) {
+  c = String(c || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!c) return false;
+  if (!/^GZ-/.test(c) && c.length === 8) c = 'GZ-' + c.slice(0, 4) + '-' + c.slice(4);
+  try { return (await sha256(c)) === ACCESS_HASH; } catch (e) { return false; }
+}
+async function appGate() {
+  const k = new URLSearchParams(location.search).get('k');
+  if (store.get('gz_access') === ACCESS_HASH) return initApp(false);
+  if (k && await validCode(k)) { store.set('gz_access', ACCESS_HASH); store.set('gz_unlocked', '1'); return initApp(true); }
+  showLock();
+}
+function showLock() {
+  const L = $('#lock'); L.hidden = false; document.body.classList.add('app', 'locked');
+  document.title = CONFIG.NAME;
+  $('#lkBuy').href = CONFIG.CHECKOUT_URL || './';
+  $('#lkForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = $('#lkForm'), v = $('#lkCode').value;
+    if (await validCode(v)) {
+      store.set('gz_access', ACCESS_HASH); store.set('gz_unlocked', '1');
+      L.hidden = true; document.body.classList.remove('locked'); initApp(true);
+    } else {
+      f.classList.remove('bad'); void f.offsetWidth; f.classList.add('bad');
+      toast('Ese código no es correcto. Míralo en el PDF que te llegó por email 📩', 3200);
+    }
+  };
+}
 
 /* ==========================================================
    APP INSTALABLE (PWA)
@@ -1965,7 +2031,7 @@ function initHist() {
   box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-hid]')) { e.preventDefault(); e.target.click(); } });
   renderHist();
 }
-function initApp() {
+function initApp(first) {
   // montar la interfaz de app: mover el subidor y la ayuda dentro
   const up = $('#subir .upload'); if (up) { up.removeAttribute('data-reveal'); up.classList.add('vis'); $('#apUpload').appendChild(up); }
   const how = $('#como .howto'); if (how) { how.removeAttribute('data-reveal'); how.classList.add('vis'); $('#apHowto').appendChild(how); }
@@ -1973,8 +2039,7 @@ function initApp() {
   initHist();
   document.body.classList.add('app');
   document.title = CONFIG.NAME + ' · Tu app';
-  if (store.get('gz_unlocked') !== '1' && !isStandalone()) setTimeout(() => { toast('¡Ya es tuya! 🎉 Ponla en tu pantalla de inicio y sube el chat de tu grupo', 5000); confetti.burst(160); }, 600);
-  store.set('gz_unlocked', '1');
+  if (first && !isStandalone()) setTimeout(() => { toast('¡Ya es tuya! 🎉 Ponla en tu pantalla de inicio y sube el chat de tu grupo', 5000); confetti.burst(160); }, 600);
   const box = $('#install');
   if (!isStandalone()) {
     if (IN_APP) { $('#inTitle').textContent = 'Ábrela en tu navegador para instalarla'; $('#inTxt').textContent = 'Desde TikTok o Instagram no se puede instalar.'; $('#inBtn').textContent = 'Cómo'; }
@@ -2229,8 +2294,8 @@ const confetti = (() => {
   $$('dialog').forEach(d => { d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); }); });
 
   checkUnlockParam();
-  if (MODE === 'app') initApp();
-  else if (store.get('gz_unlocked') === '1') document.body.classList.add('owner');
+  if (MODE === 'app') appGate();
+  else if (store.get('gz_access') === ACCESS_HASH) document.body.classList.add('owner');
 })();
 </script>
 </body>
